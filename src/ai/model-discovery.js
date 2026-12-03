@@ -9,9 +9,18 @@ const OPENAI_EXCLUDE_RE = /(embedding|whisper|tts|dall-e|audio|image|realtime|mo
 
 // 各社の list models API を叩いて [{id, label}] を返す。
 // 失敗時（ネットワーク/認証/パース）は recordLog の上で [] を返し、throw しない。
-export async function discoverModels(engineId, apiKey, { phase = "model-discovery" } = {}) {
+// onError(code) には失敗理由の ERR コード（例 "API_AUTH_FAILED"）だけを渡す。
+// 画面に理由を出すためのもので、鍵や応答本文は渡さない。
+export async function discoverModels(engineId, apiKey, { phase = "model-discovery", onError } = {}) {
   if (!apiKey || !engineId) return [];
   const ctx = { engine: engineId }; // 鍵・モデル本文は絶対に入れない
+  const fail = (errType, extra) => {
+    recordLog(errType, { ...ctx, ...extra }, phase);
+    if (typeof onError === "function") {
+      try { onError(errType.code); } catch {}
+    }
+    return [];
+  };
 
   try {
     if (engineId === "claude") {
@@ -25,8 +34,7 @@ export async function discoverModels(engineId, apiKey, { phase = "model-discover
       });
       const d = await res.json();
       if (!res.ok || d.error) {
-        recordLog(classifyApiError(res.status, d.error?.message), { ...ctx, httpStatus: res.status }, phase);
-        return [];
+        return fail(classifyApiError(res.status, d.error?.message), { httpStatus: res.status });
       }
       // created_at 降順（新しい順）。has_more（ページング）は未対応：limit=1000で十分。
       const list = Array.isArray(d.data) ? d.data : [];
@@ -44,8 +52,7 @@ export async function discoverModels(engineId, apiKey, { phase = "model-discover
       });
       const d = await res.json();
       if (!res.ok || d.error) {
-        recordLog(classifyApiError(res.status, d.error?.message), { ...ctx, httpStatus: res.status }, phase);
-        return [];
+        return fail(classifyApiError(res.status, d.error?.message), { httpStatus: res.status });
       }
       const list = Array.isArray(d.data) ? d.data : [];
       return list
@@ -60,8 +67,7 @@ export async function discoverModels(engineId, apiKey, { phase = "model-discover
       });
       const d = await res.json();
       if (!res.ok || d.error) {
-        recordLog(classifyApiError(res.status, d.error?.message), { ...ctx, httpStatus: res.status }, phase);
-        return [];
+        return fail(classifyApiError(res.status, d.error?.message), { httpStatus: res.status });
       }
       const list = Array.isArray(d.models) ? d.models : [];
       return list
@@ -76,8 +82,21 @@ export async function discoverModels(engineId, apiKey, { phase = "model-discover
     // llama（ローカル）等は動的検出の対象外
     return [];
   } catch (netErr) {
-    recordLog(ERR.API_NETWORK, { ...ctx, message: netErr.message }, phase);
-    return [];
+    return fail(ERR.API_NETWORK, { message: netErr.message });
+  }
+}
+
+// discoverModels の onError に渡るコードを、利用者向けの一文にする。
+export function discoveryErrorMessage(code) {
+  switch (code) {
+    case ERR.API_AUTH.code:
+      return "APIキーが無効か期限切れのため、モデル一覧を取得できませんでした。キーを確認してください（標準リストを表示）";
+    case ERR.API_RATE.code:
+      return "利用回数の上限に達したため、モデル一覧を取得できませんでした。少し時間をおいて試してください（標準リストを表示）";
+    case ERR.API_NETWORK.code:
+      return "通信できなかったため、モデル一覧を取得できませんでした。ネットワークを確認してください（標準リストを表示）";
+    default:
+      return "モデル一覧を取得できませんでした（標準リストを表示）";
   }
 }
 
