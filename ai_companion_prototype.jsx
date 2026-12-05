@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useLayoutEffect, useCallback, createElement } from "react";
-import { discoverModels, mergeModels } from "./src/ai/model-discovery.js";
+import { discoverModels, mergeModels, discoveryErrorMessage } from "./src/ai/model-discovery.js";
 import { encryptData, decryptData, exportCompanionData, importCompanionData } from "./src/safety/encryption.js";
 import { APP_VERSION, ERR, classifyApiError, recordLog, getLogs, exportLogs, clearLogs } from "./src/utils/logger.js";
 import { INTERESTS, VOICES, THEMES, ACCENTS, AI_ENGINES, DEFAULT_API_MODELS } from "./src/constants/index.js";
@@ -1461,7 +1461,8 @@ function APISetupScreen({ apiConfig, setApiConfig, onComplete }) {
     setDiscovering(p => ({ ...p, [engineId]: true }));
     setDiscoverErr(p => ({ ...p, [engineId]: null }));
     try {
-      const list = await discoverModels(engineId, key.trim());
+      let errCode = null;
+      const list = await discoverModels(engineId, key.trim(), { onError: c => { errCode = c; } });
       if (list.length > 0) {
         setDiscovered(p => ({ ...p, [engineId]: list }));
         try {
@@ -1470,7 +1471,7 @@ function APISetupScreen({ apiConfig, setApiConfig, onComplete }) {
           sessionStorage.setItem(DISCOVER_CACHE_KEY, JSON.stringify(cache));
         } catch {}
       } else {
-        setDiscoverErr(p => ({ ...p, [engineId]: "モデル一覧を取得できませんでした（標準リストを表示）" }));
+        setDiscoverErr(p => ({ ...p, [engineId]: discoveryErrorMessage(errCode) }));
       }
     } finally {
       setDiscovering(p => ({ ...p, [engineId]: false }));
